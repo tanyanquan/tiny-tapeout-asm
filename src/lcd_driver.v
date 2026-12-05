@@ -184,6 +184,10 @@ module lcd_driver (
     if (!rst_n) begin
       state <= S_SETUP;
       rom_idx <= 7'd0;
+      // Give the first blank frame a known starting pixel after mapping.
+      px <= 8'd0;
+      py <= 7'd0;
+      second_byte <= 1'b0;
       drawing <= 1'b0;
       bits_left <= 4'd0;
       lcd_cs_n <= 1'b1;

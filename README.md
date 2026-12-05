@@ -5,7 +5,8 @@
 A Tiny Tapeout chip (GF180, 1 tile) that picks what to have for dinner from
 12 favourites and shows it on a 0.96" colour screen, with pixel-art food. It starts locked:
 setting switches 1-7 to the secret code unlocks it, then switch 8 spins the
-roulette.
+roulette. An optional speaker ticks with the wheel and plays a rising two-note
+chime when it lands. The LCD works with no audio module attached.
 
 ![What the screen shows](docs/screens.png)
 
@@ -26,7 +27,7 @@ roulette.
 1. Edit the lists at the top of `tools/make_assets.py`. Each food has a name
    (2 lines of up to 7 characters, split with `|`), 3 colours and a 16x16
    picture drawn with `.` `1` `2` `3`. You can have 2 to 14 foods, but each
-   one takes chip space: 12 already fills about 60% of the tile.
+   one takes chip space: rerun the 1×1 layout checks after making changes.
 2. Run `python3 tools/make_assets.py`. It rewrites `src/assets.v` and saves
    `docs/icons_preview.png` so you can check your drawings.
 3. Commit and push both files.
@@ -56,6 +57,10 @@ make -B COCOTB_TEST_MODULES=preview       # pictures in test/preview/
   of the output Pmod header. Power off before fitting it. Align ground and
   3.3 V and check that RESET# is opposite SCK on the second row.
   See the [module schematic](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-lcd-0.96-v1.0.pdf).
+* Optional [TT Audio Pmod](https://github.com/MichaelBell/tt-audio-pmod)
+  on the **bidirectional** header. Only `uio[7]` is driven. Leave the
+  downstream connector empty and keep QSPI modules off this header.
+  Start at low volume. Never drive a bare speaker from a GPIO.
 * Clock: 12 MHz.
 
 The screen set-up commands come from Muse Lab's open-source example for the

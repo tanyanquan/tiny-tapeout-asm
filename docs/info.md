@@ -41,6 +41,12 @@ The screen start-up commands are taken from Muse Lab's open-source example for
 the PMOD-LCD-0.96 module (github.com/wuxx/icesugar), with a software reset added
 at the start.
 
+The optional audio output uses two bits of the LCD row counter. At 12 MHz
+each tick lasts about 7 ms. The ticks follow the food changes as the wheel
+slows. The result plays about 551 Hz for 109 ms, pauses for 36 ms, then
+plays about 1103 Hz for 109 ms. A new spin cancels the chime. The lock and
+greeting are silent. Changing the clock scales both pitch and game speed.
+
 ## How to test
 
 1. With power off, plug a Muse Lab PMOD-LCD-0.96 (or any ST7735S 160x80 module wired the same
@@ -50,7 +56,9 @@ at the start.
    a second the screen shows a padlock.
 3. Set switches 1-7 to the secret code in binary (switch 1 = 1, switch 2 = 2,
    switch 3 = 4 ... switch 7 = 64). The screen unlocks.
-4. Flip switch 8 on, wait a moment, flip it off, and see what's for dinner.
+4. Turn switch 8 on, then off. With audio connected, listen for the ticks
+   slowing down and two rising notes as the result starts blinking. Spin
+   again or clear the switches and reset to return to the padlock.
 
 ## External hardware
 
@@ -61,3 +69,10 @@ Using only the first row leaves RESET# disconnected. Outputs 4 through 7
 carry separate copies of RESET#. Never wire these outputs together.
 
 [Module schematic](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-lcd-0.96-v1.0.pdf)
+
+For sound, fit a [TT Audio Pmod](https://github.com/MichaelBell/tt-audio-pmod)
+on the **bidirectional** header with power off. The chip drives square-wave
+audio on `uio[7]` only while enabled. The other seven pins stay inputs.
+Leave this header empty for silent operation. Do not attach a QSPI module
+here, since bit 7 can select a memory device. Use an amplified audio input,
+never a bare speaker directly on the pin.

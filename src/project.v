@@ -16,6 +16,7 @@
  *      down and lands on tonight's dinner.
  *
  * Pins:
+ *   uio[7]      optional square-wave audio on the BIDIR header
  *   ui_in[6:0]  secret code switches        uo_out[0]  LCD chip select (Pmod pin 1)
  *   ui_in[7]    spin switch                 uo_out[1]  LCD data        (Pmod pin 2)
  *                                           uo_out[2]  LCD data/command(Pmod pin 3)
@@ -70,8 +71,6 @@ module tt_um_huiting_dinner_roulette (
   );
 
   assign uo_out  = {{4{lcd_rst_n}}, lcd_sck, lcd_dc, lcd_mosi, lcd_cs_n};
-  assign uio_out = 8'h00;
-  assign uio_oe  = 8'h00;
 
   // ---- Switches ----------------------------------------------------------
   // Synchronize each switch before comparing the code. The LCD setup
@@ -172,6 +171,39 @@ module tt_um_huiting_dinner_roulette (
     end
   end
 
+  // Audio uses the existing pixel rows. At 12 MHz each row takes
+  // 160 * 34 clocks. Bits 0 and 1 give roughly 1103 Hz and 551 Hz.
+  // Latch one short tick on each roulette step, including the release.
+  // On landing, play three low frames, one silent frame, three high frames.
+  reg tick;
+  reg [2:0] chime;
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      tick <= 1'b0;
+      chime <= 3'd0;
+    end else if (frame_start) begin
+      tick <= (state == SPINNING && (spin_off || frame_count[0])) ||
+              (state == SLOWING && move_now && step != 4'd11);
+      if (state == SLOWING && move_now && step == 4'd11)
+        chime <= 3'd7;
+      else if (spin_on || chime == 3'd0)
+        chime <= 3'd0;
+      else
+        chime <= chime - 1'b1;
+    end
+  end
+
+  // Invert the chime phases so row 79 is quiet across the frame header.
+  // Register the pin to avoid glitches when multiple row bits change.
+  reg audio;
+  always @(posedge clk)
+    audio <= rst_n && ((tick && py < 7'd16 && py[0]) ||
+                       (chime > 3'd4 && !py[1]) ||
+                       (chime > 3'd0 && chime < 3'd4 && !py[0]));
+
+  assign uio_out = {audio, 7'b0};
+  assign uio_oe  = {ena, 7'b0};
+
   reg [1:0] screen_mode;
   always @(*) begin
     case (state)
@@ -192,6 +224,6 @@ module tt_um_huiting_dinner_roulette (
   );
 
   // List all unused inputs to prevent warnings
-  wire _unused = &{ena, uio_in, 1'b0};
+  wire _unused = &{uio_in, 1'b0};
 
 endmodule

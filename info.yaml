@@ -3,7 +3,7 @@ project:
   title:        "Dinner Roulette"      # Project title
   author:       "Hui Ting"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Can't decide what to eat? Unlock with a secret code, spin, and a tiny colour screen picks tonight's dinner."      # One line description of what your project does
+  description:  "Spin to pick dinner on a tiny colour screen with optional roulette ticks and a two-note chime."      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     12000000       # Clock frequency in Hz (or 0 if not applicable)
 
@@ -53,7 +53,7 @@ pinout:
   uio[4]: ""
   uio[5]: ""
   uio[6]: ""
-  uio[7]: ""
+  uio[7]: "AUDIO"
 
 # Do not change!
 yaml_version: 6

@@ -56,21 +56,29 @@ EXPECTED_SETUP = (
 # ---------------------------------------------------------------------------
 async def start(dut):
     cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns", impl="gpi").start())
-    dut.ena.value = 1
+    dut.ena.value = 0
     dut.ui_in.value = 0
     dut.uio_in.value = 0
     dut.rst_n.value = 0
-    await ClockCycles(dut.clk, 10)
+    await ClockCycles(dut.clk, 4)
+    assert int(dut.uio_oe.value) == 0, "deselected chip must release the audio pin"
+    dut.ena.value = 1
+    await ClockCycles(dut.clk, 6)
+    assert int(dut.uio_oe.value) == 0x80 and int(dut.uio_out.value) == 0
     assert int(dut.uo_out.value[7:4]) == 0, "all four RESET# outputs must assert"
     dut.rst_n.value = 1
 
 
 async def wait_frames(dut, n):
-    """Wait until the screen has received n more complete pictures."""
+    """Return audio pin edge counts for n complete pictures."""
+    edges = []
     for _ in range(n):
         # Includes the initial ~0.55 s setup. Fail cleanly on a stuck bus.
         await with_timeout(dut.lcd_model.frame_tick.value_change, 1, "sec")
-    await Timer(1, unit="ns")
+        await Timer(1, unit="ns")
+        assert int(dut.uio_oe.value) == 0x80 and int(dut.uio_out.value) == 0
+        edges.append(int(dut.frame_edges.value))
+    return edges
 
 
 async def screen(dut):
@@ -124,7 +132,7 @@ def check_title(pic, text, color):
 async def test_setup_sequence(dut):
     """The chip wakes the screen up with the right commands and window."""
     await start(dut)
-    await wait_frames(dut, 1)
+    assert await wait_frames(dut, 1) == [0], "audio during LCD setup or lock"
 
     with open("spi_setup_log.txt") as fh:
         got = [(k, int(v, 16)) for k, v in (ln.split() for ln in fh if ln.strip())]
@@ -199,7 +207,7 @@ async def test_spin(dut):
     await start(dut)
     await wait_frames(dut, 1)
     dut.ui_in.value = SECRET_CODE
-    await wait_frames(dut, 3)
+    assert await wait_frames(dut, 3) == [0] * 3, "audio before spin"
 
     results = []
     # Keep the gate-level run to one complete spin, including the result.
@@ -207,14 +215,23 @@ async def test_spin(dut):
     for n, hold_ns in enumerate(holds):
         dut.ui_in.value = SECRET_CODE | 0x80          # switch 8 on
         seen = set()
+        ticks = []
         for _ in range(8):
-            await wait_frames(dut, 1)
+            ticks.extend(await wait_frames(dut, 1))
             seen.add(which_food(await screen(dut)))
+        assert set(ticks) == {0, 16} and ticks.count(16) >= 2, ticks
         assert len(seen - {None}) >= min(3, len(A.FOODS)), "foods should change while spinning"
         await Timer(hold_ns, unit="ns")               # vary when we let go
 
         dut.ui_in.value = SECRET_CODE                 # switch 8 off
-        await wait_frames(dut, 52)                    # ~2 s to slow down
+        edges = await wait_frames(dut, 52)            # ~2 s to slow down
+        # Row-derived tones have 16 transitions per tick, then a low note,
+        # a silent frame and a high note. Allow for the release sampling phase.
+        assert 40 in edges, "no result chime"
+        onset = edges.index(40)
+        assert set(edges[:onset]) <= {0, 16} and edges[:onset].count(16) >= 11, edges
+        assert edges[onset:onset + 7] == [40, 40, 40, 0, 80, 80, 80], edges
+        assert not any(edges[onset + 7:]), "chime did not stop"
         pic = await screen(dut)
         food = which_food(pic)
         assert food is not None, "a food icon should be on screen"
@@ -222,7 +239,7 @@ async def test_spin(dut):
         border = pic[1 * W + 1]
         assert border in (A.rgb565(A.BORDER_A), A.rgb565(A.BORDER_B)), "border"
         # Eight frames always flip the border phase, leaving the food intact.
-        await wait_frames(dut, 8)
+        assert await wait_frames(dut, 8) == [0] * 8, "result should stay quiet"
         later = await screen(dut)
         assert which_food(later) == food
         assert {border, later[W + 1]} == {A.rgb565(A.BORDER_A), A.rgb565(A.BORDER_B)}

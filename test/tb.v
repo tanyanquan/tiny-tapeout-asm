@@ -59,6 +59,16 @@ module tb ();
       .reset_n(uo_out[7])
   );
 
+  // Count both edges on the audio pin between completed LCD frames.
+  // This also works with a gate-level netlist and arbitrary clock phase.
+  integer audio_edges = 0, frame_edges = 0;
+  always @(uio_out[7]) if (rst_n) audio_edges = audio_edges + 1;
+  always @(negedge rst_n) audio_edges = 0;
+  always @(lcd_model.frame_tick) begin
+    frame_edges = audio_edges;
+    audio_edges = 0;
+  end
+
 endmodule
 
 

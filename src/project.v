@@ -74,21 +74,34 @@ module tt_um_huiting_dinner_roulette (
   assign uio_oe  = 8'h00;
 
   // ---- Switches ----------------------------------------------------------
-  // The switches can change at any moment, so pass them through two
-  // flip-flops before using them (avoids glitches). We only look at them
-  // once per frame (~26 times a second), which also ignores switch bounce.
-  reg [1:0] code_ok_sync, spin_sync;
+  // Synchronize each switch before comparing the code. The LCD setup
+  // delay gives both stages time to settle before the first frame.
+  (* ASYNC_REG = "TRUE" *) reg [7:0] switches_meta, switches;
   always @(posedge clk) begin
-    code_ok_sync <= {code_ok_sync[0], ui_in[6:0] == SECRET_CODE};
-    spin_sync    <= {spin_sync[0], ui_in[7]};
+    switches_meta <= ui_in;
+    switches      <= switches_meta;
   end
-  wire code_ok = code_ok_sync[1];
-  wire spin_on = spin_sync[1];
 
-  // ---- Random number -----------------------------------------------------
-  // Counts 0, 1, 2 ... num_foods-1, 0, 1 ... very fast (every clock tick).
-  // Nobody can time a switch flip to 1/12,000,000 of a second, so whatever
-  // it says at the moment the switch goes off is random.
+  // Require two matching frame samples (~36 ms apart). A single sample
+  // of the right code or a brief change on switch 8 cannot trigger an action.
+  wire code_match = switches[6:0] == SECRET_CODE;
+  reg prev_match, prev_spin;
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      prev_match <= 1'b0;
+      prev_spin  <= 1'b0;
+    end else if (frame_start) begin
+      prev_match <= code_match;
+      prev_spin  <= switches[7];
+    end
+  end
+  wire code_ok  = prev_match && code_match;
+  wire spin_on  = prev_spin && switches[7];
+  wire spin_off = !prev_spin && !switches[7];
+
+  // ---- Roulette counter -------------------------------------------------
+  // Sample on the second frame that sees switch 8 low. The 435217 clocks
+  // per frame advance this counter by one modulo 12. Slowing adds 10 more.
   wire [3:0] last_food;   // number of foods minus 1 (from assets.v)
   food_count foods (.last_food(last_food));
 
@@ -138,10 +151,10 @@ module tt_um_huiting_dinner_roulette (
           if (spin_on) state <= SPINNING;
 
         SPINNING:
-          if (spin_on) begin
+          if (!spin_off) begin
             if (frame_count[0]) food <= next_food;   // new food every 2 frames
           end else begin
-            food  <= random;                         // jump to a random food
+            food  <= random;                         // seed the slow-down sequence
             step  <= 4'd1;
             state <= SLOWING;
           end

@@ -43,7 +43,10 @@ You need Icarus Verilog, Python 3, `pip install -r test/requirements.txt pillow`
 
 ```sh
 cd test
-make -B                                   # the tests
+mkdir -p sim_build
+iverilog -g2012 -s switches_tb -o sim_build/switches.vvp switches_tb.sv ../src/*.v
+vvp sim_build/switches.vvp                # quick RTL switch and outcome checks
+make -B                                   # full LCD and gameplay tests
 make -B COCOTB_TEST_MODULES=preview       # pictures in test/preview/
 ```
 

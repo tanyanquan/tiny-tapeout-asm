@@ -210,7 +210,7 @@ async def test_spin(dut):
         for _ in range(8):
             await wait_frames(dut, 1)
             seen.add(which_food(await screen(dut)))
-        assert len(seen - {None}) >= 3, "foods should change while spinning"
+        assert len(seen - {None}) >= min(3, len(A.FOODS)), "foods should change while spinning"
         await Timer(hold_ns, unit="ns")               # vary when we let go
 
         dut.ui_in.value = SECRET_CODE                 # switch 8 off

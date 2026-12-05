@@ -43,7 +43,7 @@ module lcd_driver (
 
     output reg         lcd_cs_n,
     output reg         lcd_sck,
-    output wire        lcd_mosi,
+    output reg         lcd_mosi,
     output reg         lcd_dc,
     output reg         lcd_rst_n
 );
@@ -55,13 +55,16 @@ module lcd_driver (
   // ---------------------------------------------------------------------
   localparam [1:0] CMD = 2'd0, DAT = 2'd1, DLY = 2'd2, END = 2'd3;
 
+  localparam [1:0] S_SETUP = 2'd0, S_FRAME = 2'd1, S_PIXEL = 2'd2;
+  reg [1:0] state;
   reg  [6:0] rom_idx;
   reg  [9:0] rom_entry;
   wire [1:0] rom_kind = rom_entry[9:8];
   wire [7:0] rom_byte = rom_entry[7:0];
 
   always @(*) begin
-    case (rom_idx)
+    // Address 92 supplies RAMWR on frame headers and marks the end of setup.
+    case (state == S_FRAME ? 7'd92 : rom_idx)
       // reset and wake-up
       7'd0:  rom_entry = {DLY, 8'd1};        // keep reset low for ~36 ms
       7'd1:  rom_entry = {DLY, 8'd4};        // reset released, ~145 ms to boot
@@ -160,117 +163,97 @@ module lcd_driver (
       7'd89: rom_entry = {DAT, 8'h1A};
       7'd90: rom_entry = {DAT, 8'h00};
       7'd91: rom_entry = {DAT, 8'h69};
-      default: rom_entry = {END, 8'h00};
+      default: rom_entry = {END, 8'h2C};
     endcase
   end
 
   // ---------------------------------------------------------------------
-  // Byte sender. While bits_left != 0 it is busy clocking out shifter.
-  // ---------------------------------------------------------------------
-  reg [7:0]  shifter;       // mosi is always its top bit
-  reg [3:0]  bits_left;
-  reg        sck_high_next; // 1 = next step raises sck, 0 = next step lowers it
-  wire       busy = (bits_left != 4'd0);
-  assign lcd_mosi = shifter[7];
 
-  // ---------------------------------------------------------------------
-  // Sequencer
-  // ---------------------------------------------------------------------
-  localparam [1:0] S_SETUP = 2'd0,  // walking through the setup table
-                   S_FRAME = 2'd1,  // starting a frame
-                   S_PIXEL = 2'd2;  // sending pixel bytes
-
-  reg [1:0] state;
-  reg       drawing;        // 0 during setup: frames are only for waiting
-  reg [2:0] frames_left;    // frames still to wait during a setup pause
-  reg       second_byte;    // 0 = next pixel byte is the high byte
-
-  wire      last_pixel = (px == 8'd159) && (py == 7'd79);
+  // Hold the current byte source until the final SPI edge. The ROM and
+  // pixel colour are combinational, so only MOSI needs an output register.
+  reg drawing, second_byte;
+  reg [2:0] frames_left;
+  reg [3:0] bits_left;
+  wire busy = |bits_left;
+  wire last_pixel = (px == 8'd159) && (py == 7'd79);
+  wire [7:0] pixel_byte = second_byte ? color[7:0] : color[15:8];
+  wire [7:0] tx_byte = state == S_PIXEL ? pixel_byte : rom_byte;
+  wire launch = state == S_PIXEL || (state == S_FRAME ? drawing : !rom_kind[1]);
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      // Only the control signals need a reset; the counters and data
-      // registers are always loaded before they are used.
-      state       <= S_SETUP;
-      rom_idx     <= 7'd0;
-      drawing     <= 1'b0;
-      bits_left   <= 4'd0;
-      lcd_cs_n    <= 1'b1;
-      lcd_sck     <= 1'b1;
-      lcd_rst_n   <= 1'b0;
+      state <= S_SETUP;
+      rom_idx <= 7'd0;
+      drawing <= 1'b0;
+      bits_left <= 4'd0;
+      lcd_cs_n <= 1'b1;
+      lcd_sck <= 1'b1;
+      lcd_rst_n <= 1'b0;
       frame_start <= 1'b0;
     end else begin
       frame_start <= 1'b0;
-
       if (busy) begin
-        // ---- clock out the current byte ----
-        if (sck_high_next) begin
-          lcd_sck       <= 1'b1;            // screen reads mosi now
-          sck_high_next <= 1'b0;
+        if (!lcd_sck) begin
+          lcd_sck <= 1'b1;
         end else begin
           bits_left <= bits_left - 4'd1;
           if (bits_left == 4'd1) begin
-            lcd_cs_n <= 1'b1;               // byte done
+            lcd_cs_n <= 1'b1;
           end else begin
-            lcd_sck       <= 1'b0;          // next bit
-            shifter       <= {shifter[6:0], 1'b0};
-            sck_high_next <= 1'b1;
+            lcd_sck <= 1'b0;
+            // The first bit was launched with CS#. The 3-bit index
+            // wraps from 0 (eight bits left) to 6 for the next bit.
+            lcd_mosi <= tx_byte[bits_left[2:0] - 3'd2];
           end
         end
-      end else begin
-        // ---- decide what to do next ----
+      end else if (launch) begin
+        bits_left <= 4'd8;
+        lcd_sck <= 1'b0;
+        lcd_mosi <= tx_byte[7];
+        lcd_dc <= state == S_PIXEL || rom_kind == DAT;
+        lcd_cs_n <= state == S_PIXEL && !drawing;
+        frame_start <= state == S_FRAME;
+        // RESET# rises at the start of the last byte of the first blank frame.
+        if (state == S_PIXEL && second_byte && last_pixel)
+          lcd_rst_n <= 1'b1;
+      end
+
+      // A delay entry or a blank frame header consumes just one cycle.
+      if ((!busy && !launch) || (lcd_sck && bits_left == 4'd1)) begin
         case (state)
           S_SETUP: begin
-            case (rom_kind)
-              CMD, DAT: begin
-                send(rom_byte, rom_kind == DAT, 1'b1);
-                rom_idx <= rom_idx + 7'd1;
-              end
-              DLY: begin
-                frames_left <= rom_byte[2:0];
-                state       <= S_FRAME;      // wait by drawing unseen frames
-              end
-              default: begin                 // END: setup finished
-                drawing <= 1'b1;
-                state   <= S_FRAME;
-              end
-            endcase
+            if (rom_kind[1]) begin
+              frames_left <= rom_byte[2:0];
+              drawing <= rom_kind == END;
+              state <= S_FRAME;
+            end else begin
+              rom_idx <= rom_idx + 7'd1;
+            end
           end
 
           S_FRAME: begin
-            if (drawing) begin
-              send(8'h2C, 1'b0, 1'b1);       // RAMWR: pixels follow
-              frame_start <= 1'b1;
-            end
-            px          <= 8'd0;
-            py          <= 7'd0;
+            px <= 8'd0;
+            py <= 7'd0;
             second_byte <= 1'b0;
-            state       <= S_PIXEL;
+            state <= S_PIXEL;
           end
 
-          default: begin                    // S_PIXEL
-            // Each pixel is sent as 2 bytes. px/py only move on after the
-            // second byte has started, so color is the same for both.
-            if (!second_byte) begin
-              send(color[15:8], 1'b1, drawing);
-              second_byte <= 1'b1;
-            end else begin
-              send(color[7:0], 1'b1, drawing);
-              second_byte <= 1'b0;
-              if (!last_pixel) begin
-                if (px == 8'd159) begin
-                  px <= 8'd0;
-                  py <= py + 7'd1;
+          default: begin
+            second_byte <= !second_byte;
+            if (second_byte) begin
+              if (last_pixel) begin
+                if (drawing || frames_left != 3'd1) begin
+                  frames_left <= frames_left - 3'd1;
+                  state <= S_FRAME;
                 end else begin
-                  px <= px + 8'd1;
+                  rom_idx <= rom_idx + 7'd1;
+                  state <= S_SETUP;
                 end
-              end else if (drawing || frames_left != 3'd1) begin
-                frames_left <= frames_left - 3'd1;
-                state       <= S_FRAME;     // next frame
+              end else if (px == 8'd159) begin
+                px <= 8'd0;
+                py <= py + 7'd1;
               end else begin
-                rom_idx   <= rom_idx + 7'd1; // pause over
-                lcd_rst_n <= 1'b1;          // (reset is only low for the first)
-                state     <= S_SETUP;
+                px <= px + 8'd1;
               end
             end
           end
@@ -278,18 +261,4 @@ module lcd_driver (
       end
     end
   end
-
-  // Start sending one byte. selected = 0 clocks it out with the screen
-  // not selected, which is how the setup pauses are timed.
-  task send(input [7:0] b, input is_data, input selected);
-    begin
-      shifter       <= b;
-      bits_left     <= 4'd8;
-      sck_high_next <= 1'b1;
-      lcd_cs_n      <= ~selected;
-      lcd_dc        <= is_data;
-      lcd_sck       <= 1'b0;
-    end
-  endtask
-
 endmodule

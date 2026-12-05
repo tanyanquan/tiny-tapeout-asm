@@ -41,13 +41,6 @@ module screen (
   // Icons 0..13 are foods, 14 is the padlock, 15 is the heart (see assets.v).
   localparam [3:0] ICON_LOCK = 4'd14, ICON_HEART = 4'd15;
 
-  // Text line numbers in string_rom (see tools/make_assets.py).
-  localparam [5:0] STR_LOCKED = 6'd1,    // 3 lines: 1, 2, 3
-                   STR_HELLO  = 6'd4,    // 3 lines: 4, 5, 6
-                   STR_SPIN   = 6'd7,
-                   STR_RESULT = 6'd8,
-                   STR_FOODS  = 6'd9;    // 2 lines per food
-
   // Colours from assets.v
   wire [15:0] col_background, col_text, col_locked_title, col_hello_title,
               col_spin_title, col_border_a, col_border_b;
@@ -149,16 +142,10 @@ module screen (
   end
 
   // Which text goes on this line?
-  wire [5:0] food_line = STR_FOODS + {1'b0, food, 1'b0} + {5'd0, line[1]};
-  reg  [5:0] str_id;
-  always @(*) begin
-    case (mode)
-      MODE_LOCKED: str_id = STR_LOCKED + {4'd0, line};
-      MODE_HELLO:  str_id = STR_HELLO + {4'd0, line};
-      MODE_SPIN:   str_id = (line == 2'd0) ? STR_SPIN : food_line;
-      default:     str_id = (line == 2'd0) ? STR_RESULT : food_line;
-    endcase
-  end
+  // Food lines use 2*food and 2*food+1. The other eight lines occupy
+  // addresses 32..39. Slot 3 of each four-line group is a spin/result title.
+  wire [5:0] str_id = (mode[1] && line!=2'd0)
+      ? {1'b0,food,line[1]} : {3'd4, mode[0], (mode[1] ? 2'b11 : line)};
 
   wire [5:0] ch;
   string_rom strings (

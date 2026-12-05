@@ -50,12 +50,13 @@ module tb ();
   );
 
 
-  // The screen, wired like the Pmod: pin 1 = CS, 2 = data, 3 = D/C, 4 = clock
+  // RESET# is opposite SCK on the second row of the MuseLab module.
   st7735_model lcd_model (
       .cs_n(uo_out[0]),
       .mosi(uo_out[1]),
       .dc  (uo_out[2]),
-      .sck (uo_out[3])
+      .sck (uo_out[3]),
+      .reset_n(uo_out[7])
   );
 
 endmodule
@@ -64,6 +65,7 @@ endmodule
 // A simple model of the ST7735S screen controller: understands the
 // commands the chip uses and stores the 160x80 picture in fb.
 module st7735_model (
+    input wire reset_n,
     input wire cs_n,
     input wire sck,
     input wire mosi,
@@ -90,6 +92,15 @@ module st7735_model (
   integer    log_fd;
   integer    i;
   realtime   t_swreset = 0, t_slpout = 0, t_after_slpout = 0;
+  realtime   t_reset_low = 0, t_reset_high = 0;
+
+  always @(negedge reset_n) begin
+    t_reset_low = $realtime;
+    nbits = 0;
+    have_high = 1'b0;
+    cmd = 8'h00;
+  end
+  always @(posedge reset_n) t_reset_high = $realtime;
 
   initial begin
     for (i = 0; i < W * H; i = i + 1) fb[i] = 16'h0000;
@@ -104,7 +115,7 @@ module st7735_model (
   always @(posedge cs_n) nbits = 0;
 
   always @(posedge sck) begin
-    if (!cs_n) begin
+    if (reset_n && !cs_n) begin
       shift_in = {shift_in[6:0], mosi};
       nbits = nbits + 1;
       if (nbits == 8) begin

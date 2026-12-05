@@ -72,6 +72,7 @@ async def make_preview(dut):
     shots["2_hello"] = (await frames(3))[-1]
 
     dut.ui_in.value = SECRET_CODE | 0x80          # spin
+    await frames(2)                              # discard switch qualification
     gif = await frames(14)
     shots["3_spinning"] = gif[-1]
     dut.ui_in.value = SECRET_CODE                 # stop

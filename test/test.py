@@ -10,7 +10,7 @@ import sys
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, Timer
+from cocotb.triggers import ClockCycles, Timer, with_timeout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 import make_assets as A  # noqa: E402  (the food list, art and colours)
@@ -61,13 +61,15 @@ async def start(dut):
     dut.uio_in.value = 0
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
+    assert int(dut.uo_out.value[7:4]) == 0, "all four RESET# outputs must assert"
     dut.rst_n.value = 1
 
 
 async def wait_frames(dut, n):
     """Wait until the screen has received n more complete pictures."""
     for _ in range(n):
-        await dut.lcd_model.frame_tick.value_change
+        # Includes the initial ~0.55 s setup. Fail cleanly on a stuck bus.
+        await with_timeout(dut.lcd_model.frame_tick.value_change, 1, "sec")
     await Timer(1, unit="ns")
 
 
@@ -106,10 +108,13 @@ def which_food(pic):
     return None
 
 
-def text_on_line(pic, line, color):
-    """True if any pixel on a text line has the given colour."""
-    y0 = (10, 34, 52)[line]
-    return any(pic[y * W + x] == color for y in range(y0, y0 + 14) for x in range(72, 156))
+def check_title(pic, text, color):
+    """Compare every glyph and space. HMMM... and TONIGHT share a colour."""
+    for row in range(7):
+        bits = "".join(A.FONT[c].split("|")[row] + "." for c in A.center(text))
+        expected = [A.rgb565(color if b == "#" else A.BACKGROUND) for b in bits for _ in range(2)]
+        for y in (10 + 2 * row, 11 + 2 * row):
+            assert pic[y * W + 72:y * W + 156] == expected, f"{text!r}, row {y}"
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +138,11 @@ async def test_setup_sequence(dut):
     t0 = float(dut.lcd_model.t_swreset.value)
     t1 = float(dut.lcd_model.t_slpout.value)
     t2 = float(dut.lcd_model.t_after_slpout.value)
+    low = float(dut.lcd_model.t_reset_low.value)
+    high = float(dut.lcd_model.t_reset_high.value)
+    assert int(dut.uo_out.value[7:4]) == 15, "all four RESET# outputs must release"
+    assert high - low >= 30e6, "expected one blank frame with RESET# low"
+    assert t0 - high >= 120e6, "SWRESET too soon after hardware reset"
     dut._log.info(f"waits: {(t1 - t0) / 1e6:.1f} ms, {(t2 - t1) / 1e6:.1f} ms")
     assert t1 - t0 >= 120e6 and t2 - t1 >= 120e6
 
@@ -144,7 +154,7 @@ async def test_lock_and_unlock(dut):
     await wait_frames(dut, 1)
     pic = await screen(dut)
     assert icon_matches(pic, A.LOCK_ICON), "padlock at start"
-    assert text_on_line(pic, 0, A.rgb565(A.LOCKED_TITLE))
+    check_title(pic, A.LOCKED_LINES[0], A.LOCKED_TITLE)
 
     # wrong codes keep it locked
     for wrong in (0, SECRET_CODE ^ 1, SECRET_CODE ^ 64, 127 if SECRET_CODE != 127 else 1):
@@ -152,29 +162,49 @@ async def test_lock_and_unlock(dut):
         await wait_frames(dut, 2)
         assert icon_matches(await screen(dut), A.LOCK_ICON), f"still locked with code {wrong}"
 
-    # the right code unlocks
+    # Change well inside a frame to avoid a race at the sampling boundary.
+    # A correct code spanning just one frame_start must not latch an unlock.
+    await Timer(1, unit="us")
     dut.ui_in.value = SECRET_CODE
+    await wait_frames(dut, 1)
+    await Timer(1, unit="us")
+    dut.ui_in.value = 0
     await wait_frames(dut, 2)
+    assert icon_matches(await screen(dut), A.LOCK_ICON), "transient code unlocked"
+
+    dut.ui_in.value = SECRET_CODE
+    await wait_frames(dut, 3)
     pic = await screen(dut)
     assert icon_matches(pic, A.HEART_ICON), "hello screen"
-    assert text_on_line(pic, 0, A.rgb565(A.HELLO_TITLE))
+    check_title(pic, A.HELLO_LINES[0], A.HELLO_TITLE)
 
     # and it stays unlocked if the switches move again
     dut.ui_in.value = 0
     await wait_frames(dut, 2)
     assert icon_matches(await screen(dut), A.HEART_ICON), "hello screen after switches moved"
 
+    # A high sampled only once must not start a spin.
+    await Timer(1, unit="us")
+    dut.ui_in.value = 0x80
+    await wait_frames(dut, 1)
+    await Timer(1, unit="us")
+    dut.ui_in.value = 0
+    await wait_frames(dut, 2)
+    assert icon_matches(await screen(dut), A.HEART_ICON), "transient S8 started a spin"
 
-@cocotb.test(skip=GATE_LEVEL)
+
+@cocotb.test()
 async def test_spin(dut):
     """Spinning shows foods; letting go lands on one, with a blinking border."""
     await start(dut)
     await wait_frames(dut, 1)
     dut.ui_in.value = SECRET_CODE
-    await wait_frames(dut, 2)
+    await wait_frames(dut, 3)
 
     results = []
-    for n, hold_ns in enumerate((300_123, 1_700_777, 905_311)):
+    # Keep the gate-level run to one complete spin, including the result.
+    holds = (300_123,) if GATE_LEVEL else (300_123, 1_700_777, 905_311)
+    for n, hold_ns in enumerate(holds):
         dut.ui_in.value = SECRET_CODE | 0x80          # switch 8 on
         seen = set()
         for _ in range(8):
@@ -188,12 +218,14 @@ async def test_spin(dut):
         pic = await screen(dut)
         food = which_food(pic)
         assert food is not None, "a food icon should be on screen"
-        assert text_on_line(pic, 0, A.rgb565(A.SPIN_TITLE)), "TONIGHT title"
+        check_title(pic, A.RESULT_HEADER, A.SPIN_TITLE)
         border = pic[1 * W + 1]
         assert border in (A.rgb565(A.BORDER_A), A.rgb565(A.BORDER_B)), "border"
-        # it stays put
-        await wait_frames(dut, 5)
-        assert which_food(await screen(dut)) == food
+        # Eight frames always flip the border phase, leaving the food intact.
+        await wait_frames(dut, 8)
+        later = await screen(dut)
+        assert which_food(later) == food
+        assert {border, later[W + 1]} == {A.rgb565(A.BORDER_A), A.rgb565(A.BORDER_B)}
         results.append(A.FOODS[food]["name"])
         dut._log.info(f"spin {n + 1}: {A.FOODS[food]['name'].replace('|', ' ')}")
 

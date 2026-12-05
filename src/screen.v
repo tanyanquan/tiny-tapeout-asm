@@ -33,9 +33,9 @@ module screen (
     output reg  [15:0] color
 );
 
+  // mode 2'd2 (spinning) needs no special case, so it has no name here
   localparam [1:0] MODE_LOCKED = 2'd0,
                    MODE_HELLO  = 2'd1,
-                   MODE_SPIN   = 2'd2,
                    MODE_RESULT = 2'd3;
 
   // Icons 0..13 are foods, 14 is the padlock, 15 is the heart (see assets.v).

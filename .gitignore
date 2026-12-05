@@ -1,6 +1,8 @@
 .DS_Store
 .idea
 *.vcd
+*.fst
+*.fst.hier
 runs
 tt_submission
 src/user_config.json
@@ -9,3 +11,9 @@ test/sim_build
 test/__pycache__/
 test/results.xml
 test/gate_level_netlist.v
+test/frame_*.hex
+test/snapshot.hex
+test/spi_setup_log.txt
+test/run_*.log
+test/run_*.time
+test/preview/

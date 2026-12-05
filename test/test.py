@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: © 2026 Yang Hui Ting
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tests for Dinner Roulette. The testbench (tb.v) has a pretend screen that
+# keeps a copy of the picture the chip draws; these tests look at it.
+
+import os
+import re
+import sys
+
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import ClockCycles, Timer
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+import make_assets as A  # noqa: E402  (the food list, art and colours)
+
+W, H = 160, 80
+CLOCK_NS = 84                     # ~12 MHz, like on the real board
+
+# Read the secret code from src/project.v, so it only needs changing there.
+with open(os.path.join(os.path.dirname(__file__), "..", "src", "project.v")) as _f:
+    SECRET_CODE = int(re.search(r"SECRET_CODE\s*=\s*7'd(\d+)", _f.read()).group(1))
+GATE_LEVEL = os.environ.get("GATES") == "yes"
+
+# The setup bytes the chip must send before drawing: a software reset, then
+# exactly the sequence from Muse Lab's working example for this screen.
+EXPECTED_SETUP = (
+    [("C", 0x01), ("C", 0x11),
+     ("C", 0xB1), ("D", 0x05), ("D", 0x3C), ("D", 0x3C),
+     ("C", 0xB2), ("D", 0x05), ("D", 0x3C), ("D", 0x3C),
+     ("C", 0xB3), ("D", 0x05), ("D", 0x3C), ("D", 0x3C), ("D", 0x05), ("D", 0x3C), ("D", 0x3C),
+     ("C", 0xB4), ("D", 0x03),
+     ("C", 0xC0), ("D", 0xAB), ("D", 0x0B), ("D", 0x04),
+     ("C", 0xC1), ("D", 0xC5),
+     ("C", 0xC2), ("D", 0x0D), ("D", 0x00),
+     ("C", 0xC3), ("D", 0x8D), ("D", 0x6A),
+     ("C", 0xC4), ("D", 0x8D), ("D", 0xEE),
+     ("C", 0xC5), ("D", 0x0F),
+     ("C", 0xE0)] + [("D", b) for b in (0x07, 0x0E, 0x08, 0x07, 0x10, 0x07, 0x02, 0x07,
+                                        0x09, 0x0F, 0x25, 0x36, 0x00, 0x08, 0x04, 0x10)] +
+    [("C", 0xE1)] + [("D", b) for b in (0x0A, 0x0D, 0x08, 0x07, 0x0F, 0x07, 0x02, 0x07,
+                                        0x09, 0x0F, 0x25, 0x35, 0x00, 0x09, 0x04, 0x10)] +
+    [("C", 0xFC), ("D", 0x80),
+     ("C", 0x3A), ("D", 0x05),
+     ("C", 0x36), ("D", 0x78),
+     ("C", 0x21),
+     ("C", 0x29),
+     ("C", 0x2A), ("D", 0x00), ("D", 0x01), ("D", 0x00), ("D", 0xA0),
+     ("C", 0x2B), ("D", 0x00), ("D", 0x1A), ("D", 0x00), ("D", 0x69)]
+)
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+async def start(dut):
+    cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns", impl="gpi").start())
+    dut.ena.value = 1
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 10)
+    dut.rst_n.value = 1
+
+
+async def wait_frames(dut, n):
+    """Wait until the screen has received n more complete pictures."""
+    for _ in range(n):
+        await dut.lcd_model.frame_tick.value_change
+    await Timer(1, unit="ns")
+
+
+async def screen(dut):
+    """Return the picture currently on the pretend screen (list of RGB565)."""
+    dut.lcd_model.snapshot.value = 1
+    await Timer(1, unit="ns")
+    dut.lcd_model.snapshot.value = 0
+    await Timer(1, unit="ns")
+    with open("snapshot.hex") as fh:
+        return [int(ln.split("//")[0], 16) for ln in fh if ln.split("//")[0].strip()]
+
+
+def icon_pixel_xy(r, c):
+    """Screen position of the middle of art pixel (row r, column c)."""
+    return 4 + 4 * c + 1, 8 + 4 * r + 1
+
+
+def icon_matches(pic, icon):
+    """True if every art pixel of the icon is on the screen."""
+    bg = A.rgb565(A.BACKGROUND)
+    for r, row in enumerate(icon["art"]):
+        for c, ch in enumerate(row):
+            x, y = icon_pixel_xy(r, c)
+            want = bg if ch == "." else A.rgb565(icon["colors"][int(ch) - 1])
+            if pic[y * W + x] != want:
+                return False
+    return True
+
+
+def which_food(pic):
+    """Return the index of the food whose icon is on screen, or None."""
+    for i, f in enumerate(A.FOODS):
+        if icon_matches(pic, f):
+            return i
+    return None
+
+
+def text_on_line(pic, line, color):
+    """True if any pixel on a text line has the given colour."""
+    y0 = (10, 34, 52)[line]
+    return any(pic[y * W + x] == color for y in range(y0, y0 + 14) for x in range(72, 156))
+
+
+# ---------------------------------------------------------------------------
+# tests
+# ---------------------------------------------------------------------------
+@cocotb.test()
+async def test_setup_sequence(dut):
+    """The chip wakes the screen up with the right commands and window."""
+    await start(dut)
+    await wait_frames(dut, 1)
+
+    with open("spi_setup_log.txt") as fh:
+        got = [(k, int(v, 16)) for k, v in (ln.split() for ln in fh if ln.strip())]
+    assert got == EXPECTED_SETUP, "setup bytes differ from the Muse Lab example"
+    assert int(dut.lcd_model.xs.value) == 1 and int(dut.lcd_model.xe.value) == 160
+    assert int(dut.lcd_model.ys.value) == 26 and int(dut.lcd_model.ye.value) == 105
+    assert int(dut.lcd_model.bad_pixels.value) == 0
+    assert int(dut.lcd_model.pixel_writes.value) == W * H
+
+    # the datasheet wants 120 ms after a reset and after waking up
+    t0 = float(dut.lcd_model.t_swreset.value)
+    t1 = float(dut.lcd_model.t_slpout.value)
+    t2 = float(dut.lcd_model.t_after_slpout.value)
+    dut._log.info(f"waits: {(t1 - t0) / 1e6:.1f} ms, {(t2 - t1) / 1e6:.1f} ms")
+    assert t1 - t0 >= 120e6 and t2 - t1 >= 120e6
+
+
+@cocotb.test()
+async def test_lock_and_unlock(dut):
+    """Padlock until the secret code is set, then the hello screen."""
+    await start(dut)
+    await wait_frames(dut, 1)
+    pic = await screen(dut)
+    assert icon_matches(pic, A.LOCK_ICON), "padlock at start"
+    assert text_on_line(pic, 0, A.rgb565(A.LOCKED_TITLE))
+
+    # wrong codes keep it locked
+    for wrong in (0, SECRET_CODE ^ 1, SECRET_CODE ^ 64, 127 if SECRET_CODE != 127 else 1):
+        dut.ui_in.value = wrong
+        await wait_frames(dut, 2)
+        assert icon_matches(await screen(dut), A.LOCK_ICON), f"still locked with code {wrong}"
+
+    # the right code unlocks
+    dut.ui_in.value = SECRET_CODE
+    await wait_frames(dut, 2)
+    pic = await screen(dut)
+    assert icon_matches(pic, A.HEART_ICON), "hello screen"
+    assert text_on_line(pic, 0, A.rgb565(A.HELLO_TITLE))
+
+    # and it stays unlocked if the switches move again
+    dut.ui_in.value = 0
+    await wait_frames(dut, 2)
+    assert icon_matches(await screen(dut), A.HEART_ICON), "hello screen after switches moved"
+
+
+@cocotb.test(skip=GATE_LEVEL)
+async def test_spin(dut):
+    """Spinning shows foods; letting go lands on one, with a blinking border."""
+    await start(dut)
+    await wait_frames(dut, 1)
+    dut.ui_in.value = SECRET_CODE
+    await wait_frames(dut, 2)
+
+    results = []
+    for n, hold_ns in enumerate((300_123, 1_700_777, 905_311)):
+        dut.ui_in.value = SECRET_CODE | 0x80          # switch 8 on
+        seen = set()
+        for _ in range(8):
+            await wait_frames(dut, 1)
+            seen.add(which_food(await screen(dut)))
+        assert len(seen - {None}) >= 3, "foods should change while spinning"
+        await Timer(hold_ns, unit="ns")               # vary when we let go
+
+        dut.ui_in.value = SECRET_CODE                 # switch 8 off
+        await wait_frames(dut, 52)                    # ~2 s to slow down
+        pic = await screen(dut)
+        food = which_food(pic)
+        assert food is not None, "a food icon should be on screen"
+        assert text_on_line(pic, 0, A.rgb565(A.SPIN_TITLE)), "TONIGHT title"
+        border = pic[1 * W + 1]
+        assert border in (A.rgb565(A.BORDER_A), A.rgb565(A.BORDER_B)), "border"
+        # it stays put
+        await wait_frames(dut, 5)
+        assert which_food(await screen(dut)) == food
+        results.append(A.FOODS[food]["name"])
+        dut._log.info(f"spin {n + 1}: {A.FOODS[food]['name'].replace('|', ' ')}")
+
+    dut._log.info(f"results: {results}")

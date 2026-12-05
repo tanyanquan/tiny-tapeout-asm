@@ -385,6 +385,33 @@ def check_art(label, art):
                 fail(f"{label}: row {i} has '{ch}', only . 1 2 3 allowed")
 
 
+def select(signal, values):
+    name, width = signal
+    return "(" + " | ".join(f"({name} == {width}'d{v})" for v in values) + ")"
+
+
+def plane(x, y, cells, bit):
+    # A row is a set of active columns for one output bit. Rows with the
+    # same set share one column expression, including disjoint runs.
+    rows = {}
+    for i, j, value in cells:
+        if value & (1 << bit):
+            rows.setdefault(i, []).append(j)
+    groups = {}
+    for i, cols in rows.items():
+        groups.setdefault(tuple(sorted(cols)), []).append(i)
+    terms = [f"({select(x, ids)} & {select(y, cols)})"
+             for cols, ids in groups.items()]
+    return " |\n      ".join(terms) or "1'b0"
+
+
+def emit_table(w, target, width, x, y, cells):
+    w("  always @(*) begin")
+    for bit in range(width):
+        w(f"    {target}[{bit}] = {plane(x, y, cells, bit)};")
+    w("  end")
+
+
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if not 2 <= len(FOODS) <= 14:
@@ -438,17 +465,9 @@ def main():
     w("    input  wire [2:0] row,")
     w("    output reg  [4:0] bits")
     w(");")
-    w("  always @(*) begin")
-    w("    case ({ch, row})")
-    for c in chars:
-        rows = FONT[c].split("|")
-        for r, pat in enumerate(rows):
-            val = int(pat.replace("#", "1").replace(".", "0"), 2)
-            if val:
-                w(f"      {{6'd{code[c]}, 3'd{r}}}: bits = 5'b{val:05b};  // '{c}'")
-    w("      default: bits = 5'b00000;")
-    w("    endcase")
-    w("  end")
+    glyphs = [(code[c], r, int(pat.replace("#", "1").replace(".", "0"), 2))
+              for c in chars for r, pat in enumerate(FONT[c].split("|"))]
+    emit_table(w, "bits", 5, ("ch", 6), ("row", 3), glyphs)
     w("endmodule")
     w("")
 
@@ -459,15 +478,12 @@ def main():
     w("    input  wire [2:0] pos,")
     w("    output reg  [5:0] ch")
     w(");")
-    w("  always @(*) begin")
-    w("    case ({id, pos})")
-    for sid, s in enumerate(strings):
-        for p, c in enumerate(s):
-            if code[c]:
-                w(f"      {{6'd{sid}, 3'd{p}}}: ch = 6'd{code[c]};  // \"{s}\"")
-    w("      default: ch = 6'd0;")
-    w("    endcase")
-    w("  end")
+    # The string index is internal to this script. The hardware address
+    # uses 0..27 for foods, 32..34 and 36..38 for greetings, 35/39 for titles.
+    addresses = [None, 32, 33, 34, 36, 37, 38, 35, 39] + list(range(2 * len(FOODS)))
+    letters = [(p, addr, code[c]) for addr, text in zip(addresses, strings)
+               if addr is not None for p, c in enumerate(text)]
+    emit_table(w, "ch", 6, ("pos", 3), ("id", 6), letters)
     w("endmodule")
     w("")
 
@@ -480,22 +496,17 @@ def main():
     w("    input  wire [3:0] col,")
     w("    output reg  [1:0] pix")
     w(");")
-    w("  always @(*) begin")
-    w("    case ({icon, row, col})")
-    for iid, (label, ic) in enumerate(icons):
-        if not ic:
-            continue
-        w(f"      // {label}")
-        for r, pat in enumerate(ic["art"]):
-            items = [f"{{4'd{iid}, 4'd{r}, 4'd{c}}}: pix = 2'd{ch};"
-                     for c, ch in enumerate(pat) if ch != "."]
-            if items:
-                w(f"      // {pat}")
-                for it in items:
-                    w("      " + it)
-    w("      default: pix = 2'd0;")
-    w("    endcase")
-    w("  end")
+    for bit in range(2):
+        terms = []
+        for iid, (_, ic) in enumerate(icons):
+            if not ic:
+                continue
+            pixels = [(r, c, int(ch)) for r, pat in enumerate(ic["art"])
+                      for c, ch in enumerate(pat) if ch != "."]
+            expr = plane(("row", 4), ("col", 4), pixels, bit)
+            terms.append(f"((icon == 4'd{iid}) & ({expr}))")
+        w(f"  wire plane{bit} = " + " |\n    ".join(terms) + ";")
+    w("  always @(*) pix = {plane1, plane0};")
     w("endmodule")
     w("")
 
@@ -506,16 +517,9 @@ def main():
     w("    input  wire [1:0]  idx,")
     w("    output reg  [15:0] color")
     w(");")
-    w("  always @(*) begin")
-    w("    case ({icon, idx})")
-    for iid, (label, ic) in enumerate(icons):
-        if not ic:
-            continue
-        for k, col in enumerate(ic["colors"]):
-            w(f"      {{4'd{iid}, 2'd{k+1}}}: color = 16'h{rgb565(col):04x};  // {col} {label}")
-    w("      default: color = 16'h0000;")
-    w("    endcase")
-    w("  end")
+    palette = [(iid, k, rgb565(col)) for iid, (_, ic) in enumerate(icons)
+               if ic for k, col in enumerate(ic["colors"], 1)]
+    emit_table(w, "color", 16, ("icon", 4), ("idx", 2), palette)
     w("endmodule")
     w("")
 

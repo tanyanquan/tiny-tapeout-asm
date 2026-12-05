@@ -23,13 +23,15 @@
   "CLOCK_PERIOD": 80,
 
   "//": "Repair capacitance and transition using routed wire estimates.",
+  "DESIGN_REPAIR_MAX_WIRE_LENGTH": 95,
+  "DESIGN_REPAIR_MAX_SLEW_PCT": 30,
   "RUN_POST_GRT_DESIGN_REPAIR": true,
-  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 115,
-  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 32,
+  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 95,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 35,
   "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 20,
   "MAX_FANOUT_CONSTRAINT": 8,
 
-  "//": "Avoid minimum-drive cells that exceeded the 3 ns transition limit after extraction.",
+  "//": "Exclude weak high-input NOR cells from the renderer.",
   "//": "Keep delay cells out of ordinary fanout trees to reduce late placement displacement.",
   "EXTRA_EXCLUDED_CELLS": [
     "gf180mcu_fd_sc_mcu7t5v0__dlya_1",
@@ -44,9 +46,6 @@
     "gf180mcu_fd_sc_mcu7t5v0__dlyd_1",
     "gf180mcu_fd_sc_mcu7t5v0__dlyd_2",
     "gf180mcu_fd_sc_mcu7t5v0__dlyd_4",
-    "gf180mcu_fd_sc_mcu7t5v0__nor2_1",
-    "gf180mcu_fd_sc_mcu7t5v0__xor2_1",
-    "gf180mcu_fd_sc_mcu7t5v0__oai21_1",
     "gf180mcu_fd_sc_mcu7t5v0__nor4_1",
     "gf180mcu_fd_sc_mcu7t5v0__nor3_1"
   ],

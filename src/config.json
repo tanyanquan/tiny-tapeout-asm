@@ -16,7 +16,7 @@
   "PL_TARGET_DENSITY_PCT": 70,
 
   "//": "Use more of the available routing tracks and stop on global overflow.",
-  "GRT_ADJUSTMENT": 0.16,
+  "GRT_ADJUSTMENT": 0.10,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz. Dinner Roulette runs at 12 MHz, so 80ns.",
@@ -28,8 +28,8 @@
   "DESIGN_REPAIR_MAX_WIRE_LENGTH": 125,
   "DESIGN_REPAIR_MAX_SLEW_PCT": 28,
   "RUN_POST_GRT_DESIGN_REPAIR": true,
-  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 112,
-  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 36,
+  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 90,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 35,
   "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 20,
   "MAX_FANOUT_CONSTRAINT": 8,
 

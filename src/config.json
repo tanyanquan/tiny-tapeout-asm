@@ -15,9 +15,7 @@
   "//": "Users have reported that values up to 80 worked well for them.",
   "PL_TARGET_DENSITY_PCT": 75,
   "SYNTH_STRATEGY": "AREA 3",
-  "SYNTH_ABC_AREA_USE_NF": true,
   "GRT_ADJUSTMENT": 0.1,
-  "DRT_OPT_ITERS": 1,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz. Dinner Roulette runs at 12 MHz, so 80ns.",

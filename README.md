@@ -49,8 +49,10 @@ make -B COCOTB_TEST_MODULES=preview       # pictures in test/preview/
 
 ## Hardware
 
-* Muse Lab PMOD-LCD-0.96 (ST7735S, 160x80 IPS) in the top row of the
-  **output** Pmod header.
+* Muse Lab PMOD-LCD-0.96 (ST7735S, 160x80 IPS) across **both rows**
+  of the output Pmod header. Power off before fitting it. Align ground and
+  3.3 V and check that RESET# is opposite SCK on the second row.
+  See the [module schematic](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-lcd-0.96-v1.0.pdf).
 * Clock: 12 MHz.
 
 The screen set-up commands come from Muse Lab's open-source example for the

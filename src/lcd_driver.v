@@ -9,7 +9,7 @@
  *      commands in the table below. These are the exact commands from Muse
  *      Lab's own working example for this screen (github.com/wuxx/icesugar,
  *      src/basic/verilog/pmod-lcd-0.96), plus a software reset at the start
- *      because the 6-pin module has no reset wire.
+ *      after releasing the hardware reset opposite SCK on the second row.
  *   2. Then repeats forever: "start writing pixels" (command 0x2C), followed
  *      by 160 x 80 pixels, left to right, top to bottom, 2 bytes per pixel.
  *

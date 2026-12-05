@@ -13,13 +13,54 @@
 
   "//": "PL_TARGET_DENSITY_PCT - You can increase this if Global Placement fails with error GPL-0302.",
   "//": "Users have reported that values up to 80 worked well for them.",
-  "PL_TARGET_DENSITY_PCT": 75,
-  "SYNTH_STRATEGY": "AREA 3",
-  "GRT_ADJUSTMENT": 0.1,
+  "PL_TARGET_DENSITY_PCT": 70,
+
+  "//": "Use more of the available routing tracks and stop on global overflow.",
+  "GRT_ADJUSTMENT": 0.10,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz. Dinner Roulette runs at 12 MHz, so 80ns.",
   "CLOCK_PERIOD": 80,
+
+  "//": "Repair capacitance and transition using routed wire estimates.",
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 140,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 30,
+  "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 20,
+  "MAX_FANOUT_CONSTRAINT": 8,
+
+  "//": "Exclude weak high-input NOR cells from the renderer.",
+  "//": "Keep delay cells out of ordinary fanout trees to reduce late placement displacement.",
+  "EXTRA_EXCLUDED_CELLS": [
+    "gf180mcu_fd_sc_mcu7t5v0__dlya_1",
+    "gf180mcu_fd_sc_mcu7t5v0__dlya_2",
+    "gf180mcu_fd_sc_mcu7t5v0__dlya_4",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyb_1",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyb_2",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyb_4",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyc_1",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyc_2",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyc_4",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyd_1",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyd_2",
+    "gf180mcu_fd_sc_mcu7t5v0__dlyd_4",
+    "gf180mcu_fd_sc_mcu7t5v0__nor4_1",
+    "gf180mcu_fd_sc_mcu7t5v0__nor3_1"
+  ],
+
+  "//": "Check timing and electrical limits at every analyzed corner.",
+  "SETUP_VIOLATION_CORNERS": ["*"],
+  "HOLD_VIOLATION_CORNERS": ["*"],
+  "MAX_SLEW_VIOLATION_CORNERS": ["*"],
+  "MAX_CAP_VIOLATION_CORNERS": ["*"],
+
+  "//": "Buffer the clock trunks at 35 um to split the 16 leaf loads below the fanout limit.",
+  "CTS_DISTANCE_BETWEEN_BUFFERS": 35,
+  "CTS_ROOT_BUFFER": "gf180mcu_fd_sc_mcu7t5v0__clkbuf_4",
+  "CTS_CLK_BUFFERS": [
+    "gf180mcu_fd_sc_mcu7t5v0__clkbuf_2",
+    "gf180mcu_fd_sc_mcu7t5v0__clkbuf_4"
+  ],
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
